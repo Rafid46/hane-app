@@ -1,4 +1,4 @@
-import { LayoutGrid, List, PenLine } from 'lucide-react-native';
+import { LayoutGrid, List, PenLine, Sparkles, Tag } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -8,8 +8,12 @@ import type { BoardViewMode } from '@/types/note.types';
 
 interface WorkspaceDockProps {
   currentView: BoardViewMode;
+  hasActiveLabel: boolean;
+  isAiActive?: boolean;
+  onOpenLabels: () => void;
   onSelectView: (view: BoardViewMode) => void;
   onOpenAddNote: () => void;
+  onOpenAi: () => void;
 }
 
 const DOCK_VIEWS: {
@@ -23,8 +27,12 @@ const DOCK_VIEWS: {
 
 export function WorkspaceDock({
   currentView,
+  hasActiveLabel,
+  isAiActive = false,
+  onOpenLabels,
   onSelectView,
   onOpenAddNote,
+  onOpenAi,
 }: WorkspaceDockProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
@@ -41,6 +49,35 @@ export function WorkspaceDock({
             borderColor: theme.dockBorder,
           },
         ]}>
+        <View style={styles.itemSlot}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open labels"
+            onPress={onOpenLabels}
+            style={({ pressed }) => [
+              styles.dockButton,
+              styles.dockButtonCompact,
+              {
+                backgroundColor: hasActiveLabel ? theme.brandAccent : theme.dockItemBg,
+                borderColor: hasActiveLabel
+                  ? theme.brandAccent
+                  : 'rgba(255, 255, 255, 0.06)',
+              },
+              pressed && styles.pressed,
+            ]}>
+            <Tag
+              size={18}
+              color={hasActiveLabel ? theme.brandAccentForeground : theme.textSecondary}
+            />
+          </Pressable>
+          <View
+            style={[
+              styles.dot,
+              { backgroundColor: hasActiveLabel ? theme.brandAccent : 'transparent' },
+            ]}
+          />
+        </View>
+
         <View style={styles.itemsRow}>
           {DOCK_VIEWS.map(({ id, label, Icon }) => {
             const isSelected = currentView === id;
@@ -89,19 +126,52 @@ export function WorkspaceDock({
 
         <View style={[styles.divider, { backgroundColor: theme.dockBorder }]} />
 
-        <View style={styles.itemSlot}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Add note"
-            onPress={onOpenAddNote}
-            style={({ pressed }) => [
-              styles.addButton,
-              { backgroundColor: theme.brandAccent },
-              pressed && styles.pressed,
-            ]}>
-            <PenLine size={19} color={theme.brandAccentForeground} />
-          </Pressable>
-          <View style={styles.dot} />
+        <View style={styles.itemsRow}>
+          <View style={styles.itemSlot}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add note"
+              onPress={onOpenAddNote}
+              style={({ pressed }) => [
+                styles.addButton,
+                { backgroundColor: theme.brandAccent },
+                pressed && styles.pressed,
+              ]}>
+              <PenLine size={19} color={theme.brandAccentForeground} />
+            </Pressable>
+            <View style={styles.dot} />
+          </View>
+
+          <View style={styles.itemSlot}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="AI Assistant"
+              onPress={onOpenAi}
+              style={({ pressed }) => [
+                styles.dockButton,
+                styles.dockButtonCompact,
+                {
+                  backgroundColor: isAiActive
+                    ? theme.backgroundSelected
+                    : theme.dockItemBg,
+                  borderColor: isAiActive
+                    ? 'rgba(255, 255, 255, 0.16)'
+                    : 'rgba(255, 255, 255, 0.06)',
+                },
+                pressed && styles.pressed,
+              ]}>
+              <Sparkles
+                size={18}
+                color={isAiActive ? theme.brandAccent : theme.textSecondary}
+              />
+            </Pressable>
+            <View
+              style={[
+                styles.dot,
+                { backgroundColor: isAiActive ? theme.brandAccent : 'transparent' },
+              ]}
+            />
+          </View>
         </View>
       </View>
     </View>
@@ -125,7 +195,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingTop: 8,
     paddingBottom: 5,
-    gap: 10,
+    gap: 8,
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 14 },
     shadowOpacity: 0.45,
@@ -154,7 +224,7 @@ const styles = StyleSheet.create({
     width: 44,
   },
   dockButtonSelected: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
   },
   selectedLabel: {
     fontSize: 13,

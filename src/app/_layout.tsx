@@ -9,6 +9,7 @@ import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { ThemedView } from '@/components/themed-view';
 import { useColorScheme } from '@/hooks/use-color-scheme';
 import { useTheme } from '@/hooks/use-theme';
+import { AiChatProvider } from '@/providers/AiChatProvider';
 import { QueryProvider } from '@/providers/QueryProvider';
 import { useAppUser, UserProvider } from '@/providers/UserProvider';
 

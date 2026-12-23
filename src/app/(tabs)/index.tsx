@@ -3,6 +3,7 @@ import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ThemedView } from '@/components/themed-view';
+import { AiChatDrawer } from '@/features/ai/components/AiChatDrawer';
 import { LabelsSidebarDrawer } from '@/features/home/components/LabelsSidebarDrawer';
 import { NotesBoard } from '@/features/home/components/NotesBoard';
 import { WorkspaceDock } from '@/features/home/components/WorkspaceDock';
@@ -32,6 +33,8 @@ export default function HomeScreen() {
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [selectedLabel, setSelectedLabel] = useState<Label | null>(null);
   const [isLabelsOpen, setIsLabelsOpen] = useState(false);
+  const [isAiOpen, setIsAiOpen] = useState(false);
+  const [createdAiNotes, setCreatedAiNotes] = useState<NoteItem[]>([]);
   const [actionNote, setActionNote] = useState<NoteItem | null>(null);
   const [editorNote, setEditorNote] = useState<NoteItem | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
@@ -66,10 +69,21 @@ export default function HomeScreen() {
   const archiveNoteMutation = useArchiveNote();
   const deleteNoteMutation = useDeleteNote();
 
-  const allNotes = useMemo(
-    () => notesData?.pages.flatMap((page) => page.notes) ?? [],
-    [notesData]
-  );
+  const allNotes = useMemo(() => {
+    const fetched = notesData?.pages.flatMap((page) => page.notes) ?? [];
+    const extras = createdAiNotes.filter(
+      (created) => !fetched.some((item) => item.id === created.id)
+    );
+    return [...extras, ...fetched];
+  }, [notesData, createdAiNotes]);
+
+  const totalNotesCount = useMemo(() => {
+    const firstTotal = notesData?.pages[0]?.total;
+    if (!debouncedQuery.trim() && typeof firstTotal === 'number') {
+      return Math.max(firstTotal, allNotes.length);
+    }
+    return allNotes.length;
+  }, [notesData, debouncedQuery, allNotes.length]);
 
   const displayedNotes = useMemo(() => {
     if (!selectedLabel) return allNotes;
@@ -103,37 +117,22 @@ export default function HomeScreen() {
     setIsEditorOpen(true);
   };
 
-  const handleSaveNote = (data: {
-    id?: string;
+  const handleOpenNoteById = (noteId: string) => {
+    const target =
+      allNotes.find((item) => item.id === noteId) ??
+      allNotes.flatMap((item) => item.subNotes ?? []).find((item) => item.id === noteId);
+    if (target) {
+      handleOpenEditNote(target);
+    }
+  };
+
+  const handleCreateNote = (data: {
     title: string;
     content: string;
     background?: string;
     labelId?: string | null;
     labels?: string[];
   }) => {
-    if (data.id) {
-      updateNoteMutation.mutate(
-        {
-          id: data.id,
-          payload: {
-            title: data.title,
-            content: data.content,
-            plainText: data.content,
-            background: data.background ?? '',
-            labelId: data.labelId,
-            labels: data.labels,
-          },
-        },
-        {
-          onSuccess: () => {
-            setIsEditorOpen(false);
-            setEditorNote(null);
-          },
-        }
-      );
-      return;
-    }
-
     createNoteMutation.mutate(
       {
         title: data.title,
@@ -151,6 +150,27 @@ export default function HomeScreen() {
         },
       }
     );
+  };
+
+  const handleAutoSaveNote = (data: {
+    id: string;
+    title: string;
+    content: string;
+    background?: string;
+    labelId?: string | null;
+    labels?: string[];
+  }) => {
+    updateNoteMutation.mutate({
+      id: data.id,
+      payload: {
+        title: data.title,
+        content: data.content,
+        plainText: data.content,
+        background: data.background ?? '',
+        labelId: data.labelId,
+        labels: data.labels,
+      },
+    });
   };
 
   const handleChangeNoteColor = (note: NoteItem, color?: string) => {
@@ -254,8 +274,25 @@ export default function HomeScreen() {
 
       <WorkspaceDock
         currentView={viewMode}
+        hasActiveLabel={Boolean(selectedLabel)}
+        isAiActive={isAiOpen}
+        onOpenLabels={() => setIsLabelsOpen(true)}
         onSelectView={setViewMode}
         onOpenAddNote={handleOpenAddNote}
+        onOpenAi={() => setIsAiOpen(true)}
+      />
+
+      <AiChatDrawer
+        visible={isAiOpen}
+        notesCount={totalNotesCount}
+        onClose={() => setIsAiOpen(false)}
+        onNoteCreated={(createdNote) => {
+          setCreatedAiNotes((prev) => [
+            createdNote,
+            ...prev.filter((item) => item.id !== createdNote.id),
+          ]);
+        }}
+        onOpenNote={handleOpenNoteById}
       />
 
       <LabelsSidebarDrawer
@@ -292,7 +329,8 @@ export default function HomeScreen() {
           setIsEditorOpen(false);
           setEditorNote(null);
         }}
-        onSave={handleSaveNote}
+        onCreate={handleCreateNote}
+        onAutoSave={handleAutoSaveNote}
       />
     </ThemedView>
   );

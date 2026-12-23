@@ -1,9 +1,10 @@
 import { Image } from 'expo-image';
-import { Archive, Lightbulb, Tag, Trash2, X } from 'lucide-react-native';
+import { Archive, ArrowLeft, Lightbulb, Tag, Trash2 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  Keyboard,
   Modal,
   PanResponder,
   Pressable,
@@ -45,6 +46,9 @@ export function LabelsSidebarDrawer({
   const [mounted, setMounted] = useState(visible);
   const translateX = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const isClosingRef = useRef(false);
+  const wasVisibleRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const backdropOpacity = useMemo(
     () =>
@@ -60,48 +64,49 @@ export function LabelsSidebarDrawer({
     (notifyParent = true) => {
       if (isClosingRef.current) return;
       isClosingRef.current = true;
+      translateX.stopAnimation();
       Animated.timing(translateX, {
         toValue: -DRAWER_WIDTH,
-        duration: 220,
+        duration: 200,
         useNativeDriver: true,
-      }).start(({ finished }) => {
+      }).start(() => {
         isClosingRef.current = false;
-        if (finished) {
-          setMounted(false);
-          if (notifyParent) {
-            onClose();
-          }
+        wasVisibleRef.current = false;
+        setMounted(false);
+        if (notifyParent) {
+          onCloseRef.current();
         }
       });
     },
-    [onClose, translateX]
+    [translateX]
   );
 
   useEffect(() => {
-    if (visible) {
+    if (visible && !wasVisibleRef.current) {
+      Keyboard.dismiss();
+      wasVisibleRef.current = true;
       isClosingRef.current = false;
       setMounted(true);
+      translateX.stopAnimation();
       translateX.setValue(-DRAWER_WIDTH);
-      Animated.spring(translateX, {
+      Animated.timing(translateX, {
         toValue: 0,
+        duration: 220,
         useNativeDriver: true,
-        damping: 26,
-        stiffness: 260,
-        mass: 0.9,
       }).start();
-    } else if (mounted) {
+    } else if (!visible && wasVisibleRef.current) {
       animateClose(false);
     }
-  }, [visible, mounted, translateX, animateClose]);
+  }, [visible, translateX, animateClose]);
 
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
         onMoveShouldSetPanResponderCapture: (_evt, gesture) =>
-          gesture.dx < -4 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+          gesture.dx < -16 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
         onMoveShouldSetPanResponder: (_evt, gesture) =>
-          gesture.dx < -4 && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+          gesture.dx < -16 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.5,
         onPanResponderGrant: () => {
           translateX.stopAnimation();
         },
@@ -174,7 +179,7 @@ export function LabelsSidebarDrawer({
                 accessibilityLabel="Close labels sidebar"
                 onPress={() => animateClose(true)}
                 style={[styles.closeButton, { backgroundColor: theme.backgroundElement }]}>
-                <X size={16} color={theme.text} />
+                <ArrowLeft size={16} color={theme.text} />
               </Pressable>
             </View>
 
@@ -206,7 +211,10 @@ export function LabelsSidebarDrawer({
               </Text>
             </View>
 
-            <ScrollView style={styles.labelsList} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              style={styles.labelsList}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}>
               {isLoading ? (
                 <View style={styles.loaderBox}>
                   <ActivityIndicator size="small" color={theme.textSecondary} />

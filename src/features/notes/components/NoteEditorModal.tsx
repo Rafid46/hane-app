@@ -1,5 +1,5 @@
 import { Check, X } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -18,20 +18,23 @@ import { getCardTextColors } from '@/features/notes/utils/note-content';
 import { useTheme } from '@/hooks/use-theme';
 import type { Label, NoteItem } from '@/types/note.types';
 
+interface SaveNoteInput {
+  id?: string;
+  title: string;
+  content: string;
+  background?: string;
+  labelId?: string | null;
+  labels?: string[];
+}
+
 interface NoteEditorModalProps {
   visible: boolean;
   note: NoteItem | null;
   defaultLabel: Label | null;
   isSaving: boolean;
   onClose: () => void;
-  onSave: (data: {
-    id?: string;
-    title: string;
-    content: string;
-    background?: string;
-    labelId?: string | null;
-    labels?: string[];
-  }) => void;
+  onCreate: (data: SaveNoteInput) => void;
+  onAutoSave: (data: SaveNoteInput & { id: string }) => void;
 }
 
 export function NoteEditorModal({
@@ -40,37 +43,96 @@ export function NoteEditorModal({
   defaultLabel,
   isSaving,
   onClose,
-  onSave,
+  onCreate,
+  onAutoSave,
 }: NoteEditorModalProps) {
   const theme = useTheme();
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
   const [background, setBackground] = useState<string | undefined>(undefined);
+  const lastSavedRef = useRef<string>('');
+  const onAutoSaveRef = useRef(onAutoSave);
+  onAutoSaveRef.current = onAutoSave;
+
+  const isEditing = Boolean(note);
 
   useEffect(() => {
     if (!visible) return;
-    setTitle(note?.title ?? '');
-    setContent(note?.content ?? '');
-    setBackground(note?.color ?? note?.background);
-  }, [visible, note]);
+    const nextTitle = note?.title ?? '';
+    const nextContent = note?.content ?? '';
+    const nextBackground = note?.color ?? note?.background;
+    setTitle(nextTitle);
+    setContent(nextContent);
+    setBackground(nextBackground);
+    lastSavedRef.current = JSON.stringify({
+      title: nextTitle,
+      content: nextContent,
+      background: nextBackground ?? '',
+    });
+  }, [visible, note?.id]);
+
+  useEffect(() => {
+    if (!visible || !note) return;
+    const snapshot = JSON.stringify({
+      title,
+      content,
+      background: background ?? '',
+    });
+    if (snapshot === lastSavedRef.current) return;
+
+    const timer = setTimeout(() => {
+      lastSavedRef.current = snapshot;
+      onAutoSaveRef.current({
+        id: note.id,
+        title: title.trim() || 'Untitled',
+        content: content.trim(),
+        background,
+        labelId: note.labelId,
+        labels: note.labels,
+      });
+    }, 500);
+
+    return () => clearTimeout(timer);
+  }, [visible, note, title, content, background]);
+
+  const handleClose = () => {
+    if (note) {
+      const snapshot = JSON.stringify({
+        title,
+        content,
+        background: background ?? '',
+      });
+      if (snapshot !== lastSavedRef.current) {
+        lastSavedRef.current = snapshot;
+        onAutoSaveRef.current({
+          id: note.id,
+          title: title.trim() || 'Untitled',
+          content: content.trim(),
+          background,
+          labelId: note.labelId,
+          labels: note.labels,
+        });
+      }
+    }
+    onClose();
+  };
 
   const colors = getCardTextColors(background, theme.text, theme.textSecondary);
-  const canSave = Boolean(title.trim() || content.trim()) && !isSaving;
+  const canCreate = Boolean(title.trim() || content.trim()) && !isSaving;
 
-  const handleSave = () => {
-    if (!canSave) return;
-    onSave({
-      id: note?.id,
+  const handleCreate = () => {
+    if (!canCreate) return;
+    onCreate({
       title: title.trim() || 'Untitled',
       content: content.trim(),
       background,
-      labelId: note ? note.labelId : defaultLabel?.id ?? null,
-      labels: note ? note.labels : defaultLabel ? [defaultLabel.name] : [],
+      labelId: defaultLabel?.id ?? null,
+      labels: defaultLabel ? [defaultLabel.name] : [],
     });
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={handleClose}>
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         style={styles.backdrop}>
@@ -86,29 +148,35 @@ export function NoteEditorModal({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close editor"
-              onPress={onClose}
+              onPress={handleClose}
               style={[styles.iconButton, { backgroundColor: 'rgba(0,0,0,0.18)' }]}>
               <X size={18} color={colors.title} />
             </Pressable>
 
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Save note"
-              disabled={!canSave}
-              onPress={handleSave}
-              style={[
-                styles.saveButton,
-                { backgroundColor: theme.brandAccent },
-                !canSave && styles.disabled,
-              ]}>
-              {isSaving ? (
-                <ActivityIndicator size="small" color={theme.brandAccentForeground} />
-              ) : (
-                <Text style={[styles.saveText, { color: theme.brandAccentForeground }]}>
-                  {note ? 'Save' : 'Add Note'}
-                </Text>
-              )}
-            </Pressable>
+            {isEditing ? (
+              <Text style={[styles.syncStatus, { color: colors.body }]}>
+                {isSaving ? 'Saving...' : 'Saved'}
+              </Text>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add note"
+                disabled={!canCreate}
+                onPress={handleCreate}
+                style={[
+                  styles.saveButton,
+                  { backgroundColor: theme.brandAccent },
+                  !canCreate && styles.disabled,
+                ]}>
+                {isSaving ? (
+                  <ActivityIndicator size="small" color={theme.brandAccentForeground} />
+                ) : (
+                  <Text style={[styles.saveText, { color: theme.brandAccentForeground }]}>
+                    Add Note
+                  </Text>
+                )}
+              </Pressable>
+            )}
           </View>
 
           <ScrollView style={styles.editorBody} keyboardShouldPersistTaps="handled">
@@ -197,6 +265,10 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  syncStatus: {
+    fontSize: 12,
+    fontWeight: '500',
   },
   saveButton: {
     height: 36,
