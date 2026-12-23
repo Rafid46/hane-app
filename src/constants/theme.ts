@@ -1,50 +1,70 @@
-/**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://unistyl.es/), etc.
- */
-
 import '@/global.css';
 
 import { Platform } from 'react-native';
 
 export const Colors = {
   light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
-    card: '#ffffff',
-    border: '#E5E7EB',
+    text: '#09090B',
+    background: '#FFFFFF',
+    backgroundElement: '#F4F4F5',
+    backgroundSelected: '#E4E4E7',
+    textSecondary: '#71717A',
+    card: '#FFFFFF',
+    border: '#E4E4E7',
     destructive: '#DC2626',
     brandAccent: '#BBDC12',
     brandAccentForeground: '#004030',
+    labelBg: '#09090B',
+    labelFg: '#FAFAFA',
+    dockBg: '#18181B',
+    dockItemBg: '#27272A',
+    dockBorder: 'rgba(255, 255, 255, 0.12)',
   },
   dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
-    card: '#18181B',
-    border: '#27272A',
-    destructive: '#F87171',
+    text: '#FAFAFA',
+    background: '#121213',
+    backgroundElement: '#262626',
+    backgroundSelected: '#323236',
+    textSecondary: '#A1A1AA',
+    card: '#171717',
+    border: 'rgba(255, 255, 255, 0.1)',
+    destructive: '#EF4444',
     brandAccent: '#BBDC12',
     brandAccentForeground: '#004030',
+    labelBg: '#FAFAFA',
+    labelFg: '#09090B',
+    dockBg: '#1A1A1F',
+    dockItemBg: '#27272E',
+    dockBorder: 'rgba(255, 255, 255, 0.12)',
   },
 } as const;
+
+export const NOTE_PRESET_COLORS: readonly string[] = [
+  '#ffffff',
+  '#f4f4f5',
+  '#fee2e2',
+  '#ffedd5',
+  '#fef9c3',
+  '#dcfce7',
+  '#e0f2fe',
+  '#f3e8ff',
+  '#18181b',
+  '#64748b',
+  '#ef4444',
+  '#f97316',
+  '#f59e0b',
+  '#10b981',
+  '#0284c7',
+  '#9333ea',
+];
 
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
     sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
     serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
     rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: 'ui-monospace',
   },
   default: {

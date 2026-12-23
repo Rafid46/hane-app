@@ -1,20 +1,299 @@
-import { Platform, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
-import { AuthButton } from '@/features/auth/components/AuthButton';
+import { LabelsSidebarDrawer } from '@/features/home/components/LabelsSidebarDrawer';
+import { NotesBoard } from '@/features/home/components/NotesBoard';
+import { WorkspaceDock } from '@/features/home/components/WorkspaceDock';
+import { WorkspaceHeader } from '@/features/home/components/WorkspaceHeader';
+import { NoteActionsDrawer } from '@/features/notes/components/NoteActionsDrawer';
+import { NoteEditorModal } from '@/features/notes/components/NoteEditorModal';
+import { useLabels } from '@/features/notes/hooks/useLabels';
+import {
+  useArchivedNotes,
+  useArchiveNote,
+  useBinNotes,
+  useCreateNote,
+  useDeleteNote,
+  useInfiniteNotes,
+  useUpdateNote,
+} from '@/features/notes/hooks/useNotes';
+import { getNoteLabels } from '@/features/notes/utils/note-content';
+import { useAppUser } from '@/providers/UserProvider';
+import type { BoardViewMode, Label, NoteItem } from '@/types/note.types';
 
 export default function HomeScreen() {
+  const { isSignedIn, isSyncing } = useAppUser();
+  const canFetch = Boolean(isSignedIn && !isSyncing);
+
+  const [viewMode, setViewMode] = useState<BoardViewMode>('masonry');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [selectedLabel, setSelectedLabel] = useState<Label | null>(null);
+  const [isLabelsOpen, setIsLabelsOpen] = useState(false);
+  const [actionNote, setActionNote] = useState<NoteItem | null>(null);
+  const [editorNote, setEditorNote] = useState<NoteItem | null>(null);
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedQuery(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const {
+    data: notesData,
+    isLoading: isNotesLoading,
+    isRefetching,
+    isFetchingNextPage,
+    hasNextPage,
+    fetchNextPage,
+    refetch,
+  } = useInfiniteNotes({
+    keyword: debouncedQuery,
+    limit: 15,
+    enabled: canFetch,
+  });
+
+  const { data: labels = [], isLoading: isLabelsLoading } = useLabels(canFetch);
+  const { data: archivedNotes = [] } = useArchivedNotes(canFetch);
+  const { data: binNotes = [] } = useBinNotes(canFetch);
+
+  const createNoteMutation = useCreateNote();
+  const updateNoteMutation = useUpdateNote();
+  const archiveNoteMutation = useArchiveNote();
+  const deleteNoteMutation = useDeleteNote();
+
+  const allNotes = useMemo(
+    () => notesData?.pages.flatMap((page) => page.notes) ?? [],
+    [notesData]
+  );
+
+  const displayedNotes = useMemo(() => {
+    if (!selectedLabel) return allNotes;
+    const targetName = selectedLabel.name.toLowerCase();
+    const targetId = selectedLabel.id;
+    return allNotes.filter((note) => {
+      const matchesLabelId = note.labelId === targetId;
+      const matchesCategory = note.category?.toLowerCase() === targetName;
+      const matchesLabelsArray = note.labels?.some(
+        (label) => label.toLowerCase() === targetName || label === targetId
+      );
+      const subNoteMatches = note.subNotes?.some(
+        (sub) =>
+          sub.labelId === targetId ||
+          sub.category?.toLowerCase() === targetName ||
+          sub.labels?.some(
+            (label) => label.toLowerCase() === targetName || label === targetId
+          )
+      );
+      return matchesLabelId || matchesCategory || matchesLabelsArray || subNoteMatches;
+    });
+  }, [allNotes, selectedLabel]);
+
+  const handleOpenAddNote = () => {
+    setEditorNote(null);
+    setIsEditorOpen(true);
+  };
+
+  const handleOpenEditNote = (note: NoteItem) => {
+    setEditorNote(note);
+    setIsEditorOpen(true);
+  };
+
+  const handleSaveNote = (data: {
+    id?: string;
+    title: string;
+    content: string;
+    background?: string;
+    labelId?: string | null;
+    labels?: string[];
+  }) => {
+    if (data.id) {
+      updateNoteMutation.mutate(
+        {
+          id: data.id,
+          payload: {
+            title: data.title,
+            content: data.content,
+            plainText: data.content,
+            background: data.background ?? '',
+            labelId: data.labelId,
+            labels: data.labels,
+          },
+        },
+        {
+          onSuccess: () => {
+            setIsEditorOpen(false);
+            setEditorNote(null);
+          },
+        }
+      );
+      return;
+    }
+
+    createNoteMutation.mutate(
+      {
+        title: data.title,
+        content: data.content,
+        plainText: data.content,
+        background: data.background,
+        labelId: data.labelId,
+        labels: data.labels,
+        parentId: null,
+      },
+      {
+        onSuccess: () => {
+          setIsEditorOpen(false);
+          setEditorNote(null);
+        },
+      }
+    );
+  };
+
+  const handleChangeNoteColor = (note: NoteItem, color?: string) => {
+    setActionNote((prev) => (prev?.id === note.id ? { ...prev, color, background: color } : prev));
+    updateNoteMutation.mutate({
+      id: note.id,
+      payload: {
+        title: note.title,
+        content: note.content,
+        plainText: note.content,
+        background: color ?? '',
+      },
+    });
+  };
+
+  const handleToggleNoteLabel = (note: NoteItem, label: Label) => {
+    const current = getNoteLabels(note);
+    const exists = current.includes(label.name);
+    const nextLabels = exists
+      ? current.filter((item) => item !== label.name)
+      : [...current, label.name];
+    const nextLabelId =
+      nextLabels.length > 0
+        ? labels.find((item) => item.name === nextLabels[0])?.id ?? label.id
+        : null;
+
+    setActionNote((prev) =>
+      prev?.id === note.id
+        ? {
+            ...prev,
+            labels: nextLabels,
+            labelId: nextLabelId,
+            category: nextLabels[0] ?? null,
+          }
+        : prev
+    );
+
+    updateNoteMutation.mutate({
+      id: note.id,
+      payload: {
+        title: note.title,
+        content: note.content,
+        plainText: note.content,
+        labels: nextLabels,
+        labelId: nextLabelId,
+      },
+    });
+  };
+
+  const handleArchiveNote = (note: NoteItem) => {
+    archiveNoteMutation.mutate(
+      { id: note.id, isArchived: true },
+      {
+        onSuccess: () => {
+          setActionNote(null);
+        },
+      }
+    );
+  };
+
+  const handleDeleteNote = (note: NoteItem) => {
+    deleteNoteMutation.mutate(note.id, {
+      onSuccess: () => {
+        setActionNote(null);
+      },
+    });
+  };
+
   return (
     <ThemedView style={styles.root}>
-      <SafeAreaView style={styles.container}>
-        <View style={styles.header}>
-          <ThemedText type="subtitle">Home</ThemedText>
-          <AuthButton />
-        </View>
+      <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
+        <WorkspaceHeader
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          hasActiveLabel={Boolean(selectedLabel)}
+          onOpenLabels={() => setIsLabelsOpen(true)}
+        />
+
+        <NotesBoard
+          notes={displayedNotes}
+          viewMode={viewMode}
+          isLoading={isNotesLoading || isSyncing}
+          isRefreshing={isRefetching && !isFetchingNextPage}
+          isFetchingNextPage={isFetchingNextPage}
+          hasNextPage={Boolean(hasNextPage)}
+          selectedLabel={selectedLabel}
+          onClearLabel={() => setSelectedLabel(null)}
+          onRefresh={() => {
+            void refetch();
+          }}
+          onLoadMore={() => {
+            if (hasNextPage && !isFetchingNextPage) {
+              void fetchNextPage();
+            }
+          }}
+          onSelectNote={handleOpenEditNote}
+          onOpenNoteActions={setActionNote}
+          onOpenAddNote={handleOpenAddNote}
+        />
       </SafeAreaView>
+
+      <WorkspaceDock
+        currentView={viewMode}
+        onSelectView={setViewMode}
+        onOpenAddNote={handleOpenAddNote}
+      />
+
+      <LabelsSidebarDrawer
+        visible={isLabelsOpen}
+        labels={labels}
+        isLoading={isLabelsLoading}
+        selectedLabel={selectedLabel}
+        archivedCount={archivedNotes.length}
+        binCount={binNotes.length}
+        onClose={() => setIsLabelsOpen(false)}
+        onSelectLabel={setSelectedLabel}
+      />
+
+      <NoteActionsDrawer
+        note={actionNote}
+        labels={labels}
+        isUpdating={updateNoteMutation.isPending}
+        isArchiving={archiveNoteMutation.isPending}
+        isDeleting={deleteNoteMutation.isPending}
+        onClose={() => setActionNote(null)}
+        onEdit={handleOpenEditNote}
+        onChangeColor={handleChangeNoteColor}
+        onToggleLabel={handleToggleNoteLabel}
+        onArchive={handleArchiveNote}
+        onDelete={handleDeleteNote}
+      />
+
+      <NoteEditorModal
+        visible={isEditorOpen}
+        note={editorNote}
+        defaultLabel={selectedLabel}
+        isSaving={createNoteMutation.isPending || updateNoteMutation.isPending}
+        onClose={() => {
+          setIsEditorOpen(false);
+          setEditorNote(null);
+        }}
+        onSave={handleSaveNote}
+      />
     </ThemedView>
   );
 }
@@ -23,14 +302,7 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  container: {
+  safeArea: {
     flex: 1,
-    paddingHorizontal: Spacing.three,
-    paddingTop: Platform.OS === 'web' ? 80 : Spacing.three,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
   },
 });

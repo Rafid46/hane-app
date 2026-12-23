@@ -43,7 +43,14 @@ api.interceptors.response.use(
     const originalRequest = error.config as RetryableRequestConfig | undefined;
     const status = error.response?.status;
 
-    if ((status === 401 || status === 403) && originalRequest && !originalRequest._retry) {
+    const hasAuthHeader = Boolean(originalRequest?.headers?.get?.('Authorization'));
+
+    if (
+      (status === 401 || status === 403) &&
+      originalRequest &&
+      !originalRequest._retry &&
+      hasAuthHeader
+    ) {
       originalRequest._retry = true;
       const refreshToken = await tokenStorage.getRefreshToken();
 

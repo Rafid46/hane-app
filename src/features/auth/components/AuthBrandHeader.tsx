@@ -20,9 +20,11 @@ export function AuthBrandHeader() {
       </View>
 
       <View style={styles.headlineRow}>
-        <Text style={[styles.headline, { color: theme.text }]}>
+        <Text
+          style={[styles.headline, { color: theme.text }, { marginBottom: 23 }]}
+        >
           {" "}
-          your thoughts{" "}
+          Where your thoughts{" "}
         </Text>
         <View
           style={[

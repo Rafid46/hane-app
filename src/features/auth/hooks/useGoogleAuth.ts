@@ -37,16 +37,30 @@ export function useGoogleAuth() {
         return;
       }
 
-      const redirectUrl = AuthSession.makeRedirectUri();
-
-      const { createdSessionId, setActive } = await startSSOFlow({
-        strategy: 'oauth_google',
-        redirectUrl,
-        authSessionOptions: { showInRecents: true },
+      const redirectUrl = AuthSession.makeRedirectUri({
+        scheme: 'haneapp',
+        path: 'sso-callback',
       });
+
+      const { createdSessionId, setActive, authSessionResult, signIn, signUp } =
+        await startSSOFlow({
+          strategy: 'oauth_google',
+          redirectUrl,
+          authSessionOptions: { showInRecents: true },
+        });
 
       if (createdSessionId && setActive) {
         await setActive({ session: createdSessionId });
+        return;
+      }
+
+      if (authSessionResult?.type !== 'cancel') {
+        const status =
+          signIn?.firstFactorVerification?.status ??
+          signUp?.status ??
+          authSessionResult?.type ??
+          'unknown';
+        setErrorMessage(`Sign-in did not complete (${status}). Redirect: ${redirectUrl}`);
       }
     } catch (err: unknown) {
       if (err instanceof Error) {
