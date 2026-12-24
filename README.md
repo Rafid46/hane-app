@@ -21,6 +21,18 @@
 
 ---
 
+## Screenshots
+
+| Sign In | Notes Board | Labels Sidebar |
+| :---: | :---: | :---: |
+| <img src="./assets/screenshots/sign-in.jpg" alt="Sign In" width="240" /> | <img src="./assets/screenshots/list-board.jpg" alt="Notes Board" width="240" /> | <img src="./assets/screenshots/labels-sidebar.jpg" alt="Labels Sidebar" width="240" /> |
+
+| Note Actions | AI Note Assistant | AI PDF to Note |
+| :---: | :---: | :---: |
+| <img src="./assets/screenshots/note-actions.jpg" alt="Note Actions" width="240" /> | <img src="./assets/screenshots/ai-assistant.jpg" alt="AI Note Assistant" width="240" /> | <img src="./assets/screenshots/ai-pdf-note.jpg" alt="AI PDF to Note" width="240" /> |
+
+---
+
 ## Features
 
 - **Google OAuth Authentication** — Seamless sign-in via Clerk SSO (`expo-auth-session` + `expo-web-browser`) with hybrid backend JWT syncing and encrypted native token storage (`expo-secure-store`).
