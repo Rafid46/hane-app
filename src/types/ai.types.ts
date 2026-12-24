@@ -7,9 +7,18 @@ export interface StructuredAiNoteContent {
   text?: string;
 }
 
+export interface AiAttachedFile {
+  uri: string;
+  name: string;
+  mimeType?: string;
+  size?: number;
+  file?: File;
+}
+
 export interface AiConvertPayload {
   text?: string;
   command?: string;
+  file?: AiAttachedFile | null;
   saveToDb?: boolean;
   parentId?: string | null;
   labelId?: string | null;
@@ -37,6 +46,7 @@ export interface AiChatMessage {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  fileName?: string;
   createdAt: number;
   note?: AiGeneratedNoteDraft;
   savedNoteId?: string;

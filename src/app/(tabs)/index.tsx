@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -10,8 +11,9 @@ import { WorkspaceDock } from '@/features/home/components/WorkspaceDock';
 import { WorkspaceHeader } from '@/features/home/components/WorkspaceHeader';
 import { NoteActionsDrawer } from '@/features/notes/components/NoteActionsDrawer';
 import { NoteEditorModal } from '@/features/notes/components/NoteEditorModal';
-import { useLabels } from '@/features/notes/hooks/useLabels';
+import { useCreateLabel, useDeleteLabel, useLabels } from '@/features/notes/hooks/useLabels';
 import {
+  patchInfiniteNotesCache,
   useArchivedNotes,
   useArchiveNote,
   useBinNotes,
@@ -25,6 +27,7 @@ import { useAppUser } from '@/providers/UserProvider';
 import type { BoardViewMode, Label, NoteItem } from '@/types/note.types';
 
 export default function HomeScreen() {
+  const queryClient = useQueryClient();
   const { isSignedIn, isSyncing } = useAppUser();
   const canFetch = Boolean(isSignedIn && !isSyncing);
 
@@ -64,6 +67,8 @@ export default function HomeScreen() {
   const { data: archivedNotes = [] } = useArchivedNotes(canFetch);
   const { data: binNotes = [] } = useBinNotes(canFetch);
 
+  const createLabelMutation = useCreateLabel();
+  const deleteLabelMutation = useDeleteLabel();
   const createNoteMutation = useCreateNote();
   const updateNoteMutation = useUpdateNote();
   const archiveNoteMutation = useArchiveNote();
@@ -173,8 +178,27 @@ export default function HomeScreen() {
     });
   };
 
+  const syncLocalNotePatch = (noteId: string, patch: Partial<NoteItem>) => {
+    setActionNote((prev) => (prev?.id === noteId ? { ...prev, ...patch } : prev));
+    setCreatedAiNotes((prev) =>
+      prev.map((item) => (item.id === noteId ? { ...item, ...patch } : item))
+    );
+  };
+
+  const resolveRealLabelId = (labelNames: string[], extraLabel?: Label): string | null => {
+    if (labelNames.length === 0) return null;
+    const primaryName = labelNames[0].toLowerCase();
+    if (extraLabel && extraLabel.name.toLowerCase() === primaryName) {
+      return extraLabel.id;
+    }
+    const matched = labels.find(
+      (item) => item.name.toLowerCase() === primaryName && !item.id.startsWith('temp-label-')
+    );
+    return matched?.id ?? null;
+  };
+
   const handleChangeNoteColor = (note: NoteItem, color?: string) => {
-    setActionNote((prev) => (prev?.id === note.id ? { ...prev, color, background: color } : prev));
+    syncLocalNotePatch(note.id, { color, background: color });
     updateNoteMutation.mutate({
       id: note.id,
       payload: {
@@ -192,21 +216,16 @@ export default function HomeScreen() {
     const nextLabels = exists
       ? current.filter((item) => item !== label.name)
       : [...current, label.name];
-    const nextLabelId =
-      nextLabels.length > 0
-        ? labels.find((item) => item.name === nextLabels[0])?.id ?? label.id
-        : null;
-
-    setActionNote((prev) =>
-      prev?.id === note.id
-        ? {
-            ...prev,
-            labels: nextLabels,
-            labelId: nextLabelId,
-            category: nextLabels[0] ?? null,
-          }
-        : prev
+    const nextLabelId = resolveRealLabelId(
+      nextLabels,
+      !label.id.startsWith('temp-label-') ? label : undefined
     );
+
+    syncLocalNotePatch(note.id, {
+      labels: nextLabels,
+      labelId: nextLabelId,
+      category: nextLabels[0] ?? null,
+    });
 
     updateNoteMutation.mutate({
       id: note.id,
@@ -220,23 +239,85 @@ export default function HomeScreen() {
     });
   };
 
-  const handleArchiveNote = (note: NoteItem) => {
-    archiveNoteMutation.mutate(
-      { id: note.id, isArchived: true },
+  const handleAddNoteLabel = (note: NoteItem, rawName: string) => {
+    const trimmed = rawName.trim();
+    if (!trimmed) return;
+
+    const current = getNoteLabels(note);
+    const existingLabel = labels.find(
+      (item) => item.name.toLowerCase() === trimmed.toLowerCase()
+    );
+
+    if (existingLabel) {
+      const nextLabels = Array.from(new Set([...current, existingLabel.name]));
+      const nextLabelId = resolveRealLabelId(
+        nextLabels,
+        !existingLabel.id.startsWith('temp-label-') ? existingLabel : undefined
+      );
+
+      syncLocalNotePatch(note.id, {
+        labels: nextLabels,
+        labelId: nextLabelId,
+        category: nextLabels[0] ?? null,
+      });
+
+      updateNoteMutation.mutate({
+        id: note.id,
+        payload: {
+          title: note.title,
+          content: note.content,
+          plainText: note.content,
+          labels: nextLabels,
+          labelId: nextLabelId,
+        },
+      });
+      return;
+    }
+
+    const nextLabels = Array.from(new Set([...current, trimmed]));
+    const optimisticPatch: Partial<NoteItem> = {
+      labels: nextLabels,
+      category: nextLabels[0] ?? null,
+    };
+
+    syncLocalNotePatch(note.id, optimisticPatch);
+    patchInfiniteNotesCache(queryClient, note.id, optimisticPatch);
+
+    createLabelMutation.mutate(
+      { name: trimmed },
       {
-        onSuccess: () => {
-          setActionNote(null);
+        onSuccess: (data) => {
+          const createdLabel = data.label;
+          const nextLabelId = resolveRealLabelId(nextLabels, createdLabel);
+          syncLocalNotePatch(note.id, { labelId: nextLabelId });
+          updateNoteMutation.mutate({
+            id: note.id,
+            payload: {
+              title: note.title,
+              content: note.content,
+              plainText: note.content,
+              labels: nextLabels,
+              labelId: nextLabelId,
+            },
+          });
+        },
+        onError: () => {
+          void queryClient.invalidateQueries({ queryKey: ['notes'] });
         },
       }
     );
   };
 
+  const handleArchiveNote = (note: NoteItem) => {
+    setActionNote(null);
+    setCreatedAiNotes((prev) => prev.filter((item) => item.id !== note.id));
+    archiveNoteMutation.mutate({ id: note.id, isArchived: true });
+  };
+
   const handleDeleteNote = (note: NoteItem) => {
-    deleteNoteMutation.mutate(note.id, {
-      onSuccess: () => {
-        setActionNote(null);
-      },
-    });
+    setActionNote(null);
+    setCreatedAiNotes((prev) => prev.filter((item) => item.id !== note.id));
+    deleteNoteMutation.mutate(note.id);
   };
 
   return (
@@ -304,18 +385,20 @@ export default function HomeScreen() {
         binCount={binNotes.length}
         onClose={() => setIsLabelsOpen(false)}
         onSelectLabel={setSelectedLabel}
+        onCreateLabel={(name) => createLabelMutation.mutate({ name })}
+        onDeleteLabel={(id) => deleteLabelMutation.mutate(id)}
       />
 
       <NoteActionsDrawer
         note={actionNote}
         labels={labels}
-        isUpdating={updateNoteMutation.isPending}
         isArchiving={archiveNoteMutation.isPending}
         isDeleting={deleteNoteMutation.isPending}
         onClose={() => setActionNote(null)}
         onEdit={handleOpenEditNote}
         onChangeColor={handleChangeNoteColor}
         onToggleLabel={handleToggleNoteLabel}
+        onAddLabel={handleAddNoteLabel}
         onArchive={handleArchiveNote}
         onDelete={handleDeleteNote}
       />

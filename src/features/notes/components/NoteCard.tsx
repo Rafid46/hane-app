@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
 import { NoteLabel } from '@/features/notes/components/NoteLabel';
-import { getCardTextColors } from '@/features/notes/utils/note-content';
+import { getCardTextColors, getNoteLabels } from '@/features/notes/utils/note-content';
 import { useTheme } from '@/hooks/use-theme';
 import type { NoteItem } from '@/types/note.types';
 
@@ -21,6 +21,8 @@ export function NoteCard({ note, compact = false, onPress, onOpenActions }: Note
   const imageFiles = (note.files || []).filter((file) => file.type.startsWith('image/'));
   const otherFilesCount = (note.files || []).length - imageFiles.length;
   const subNotesCount = note.subNotes?.length ?? 0;
+  const labelCount = getNoteLabels(note).length;
+  const hasRibbonLabel = labelCount > 0 && labelCount <= 2;
 
   return (
     <Pressable
@@ -34,40 +36,44 @@ export function NoteCard({ note, compact = false, onPress, onOpenActions }: Note
         },
         pressed && styles.pressed,
       ]}>
-      <NoteLabel note={note} />
+      {hasRibbonLabel ? <NoteLabel note={note} variant="badge" /> : null}
 
-      <Text
-        style={[
-          styles.title,
-          { color: note.textColor || colors.title },
-        ]}
-        numberOfLines={compact ? 2 : 3}>
-        {note.title}
-      </Text>
+      <View style={hasRibbonLabel ? styles.bodyWithRibbon : undefined}>
+        {labelCount > 2 ? <NoteLabel note={note} variant="inline" /> : null}
 
-      {note.content ? (
         <Text
           style={[
-            styles.content,
-            { color: note.textColor || colors.body },
+            styles.title,
+            { color: note.textColor || colors.title },
           ]}
-          numberOfLines={compact ? 5 : 4}>
-          {note.content}
+          numberOfLines={compact ? 2 : 3}>
+          {note.title}
         </Text>
-      ) : null}
 
-      {imageFiles.length > 0 ? (
-        <View style={styles.imageRow}>
-          {imageFiles.slice(0, 2).map((file) => (
-            <Image
-              key={file.id}
-              source={{ uri: file.url }}
-              contentFit="cover"
-              style={styles.thumbnail}
-            />
-          ))}
-        </View>
-      ) : null}
+        {note.content ? (
+          <Text
+            style={[
+              styles.content,
+              { color: note.textColor || colors.body },
+            ]}
+            numberOfLines={compact ? 5 : 4}>
+            {note.content}
+          </Text>
+        ) : null}
+
+        {imageFiles.length > 0 ? (
+          <View style={styles.imageRow}>
+            {imageFiles.slice(0, 2).map((file) => (
+              <Image
+                key={file.id}
+                source={{ uri: file.url }}
+                contentFit="cover"
+                style={styles.thumbnail}
+              />
+            ))}
+          </View>
+        ) : null}
+      </View>
 
       <View style={styles.footer}>
         <View style={styles.metaRow}>
@@ -110,11 +116,16 @@ export function NoteCard({ note, compact = false, onPress, onOpenActions }: Note
 
 const styles = StyleSheet.create({
   card: {
+    position: 'relative',
+    overflow: 'hidden',
     borderRadius: 18,
     borderWidth: 1,
     padding: Spacing.three,
     minHeight: 120,
     justifyContent: 'space-between',
+  },
+  bodyWithRibbon: {
+    marginTop: 22,
   },
   pressed: {
     opacity: 0.85,

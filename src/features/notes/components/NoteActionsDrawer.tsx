@@ -1,9 +1,10 @@
-import { Archive, Check, Palette, PenLine, Tag, Trash2, X } from 'lucide-react-native';
+import { Archive, Check, Palette, PenLine, Plus, Tag, Trash2, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Animated,
+  Keyboard,
   Modal,
   PanResponder,
   Platform,
@@ -11,6 +12,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 
@@ -24,13 +26,13 @@ const SHEET_OFFSET = 520;
 interface NoteActionsDrawerProps {
   note: NoteItem | null;
   labels: Label[];
-  isUpdating: boolean;
   isArchiving: boolean;
   isDeleting: boolean;
   onClose: () => void;
   onEdit: (note: NoteItem) => void;
   onChangeColor: (note: NoteItem, color?: string) => void;
   onToggleLabel: (note: NoteItem, label: Label) => void;
+  onAddLabel: (note: NoteItem, name: string) => void;
   onArchive: (note: NoteItem) => void;
   onDelete: (note: NoteItem) => void;
 }
@@ -38,27 +40,48 @@ interface NoteActionsDrawerProps {
 export function NoteActionsDrawer({
   note,
   labels,
-  isUpdating,
   isArchiving,
   isDeleting,
   onClose,
   onEdit,
   onChangeColor,
   onToggleLabel,
+  onAddLabel,
   onArchive,
   onDelete,
 }: NoteActionsDrawerProps) {
   const theme = useTheme();
   const [mounted, setMounted] = useState(Boolean(note));
   const [activeNote, setActiveNote] = useState<NoteItem | null>(note);
+  const [isAddingLabel, setIsAddingLabel] = useState(false);
+  const [newLabelName, setNewLabelName] = useState('');
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
   const translateY = useRef(new Animated.Value(SHEET_OFFSET)).current;
   const isClosingRef = useRef(false);
   const scrollOffsetRef = useRef(0);
+
+  useEffect(() => {
+    const showEvent = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvent = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+    const showSub = Keyboard.addListener(showEvent, (event) => {
+      setKeyboardHeight(event.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener(hideEvent, () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const animateClose = useCallback(
     (notifyParent = true) => {
       if (isClosingRef.current) return;
       isClosingRef.current = true;
+      Keyboard.dismiss();
+      setIsAddingLabel(false);
+      setNewLabelName('');
       Animated.timing(translateY, {
         toValue: SHEET_OFFSET,
         duration: 210,
@@ -178,6 +201,15 @@ export function NoteActionsDrawer({
   const displayNote = note ?? activeNote;
   const activeLabels = displayNote ? getNoteLabels(displayNote) : [];
 
+  const handleSubmitNewLabel = () => {
+    const trimmed = newLabelName.trim();
+    if (!trimmed || !displayNote) return;
+    onAddLabel(displayNote, trimmed);
+    setNewLabelName('');
+    setIsAddingLabel(false);
+    Keyboard.dismiss();
+  };
+
   const confirmAction = (
     title: string,
     message: string,
@@ -217,6 +249,7 @@ export function NoteActionsDrawer({
             {
               backgroundColor: theme.card,
               borderColor: theme.border,
+              paddingBottom: 28 + keyboardHeight,
               transform: [{ translateY }],
             },
           ]}>
@@ -241,6 +274,7 @@ export function NoteActionsDrawer({
           <ScrollView
             style={styles.body}
             contentContainerStyle={styles.bodyContent}
+            keyboardShouldPersistTaps="handled"
             scrollEventThrottle={16}
             onScroll={(event) => {
               scrollOffsetRef.current = event.nativeEvent.contentOffset.y;
@@ -256,12 +290,12 @@ export function NoteActionsDrawer({
 
               <ScrollView
                 horizontal
+                keyboardShouldPersistTaps="handled"
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.swatchRow}>
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Default card color"
-                  disabled={isUpdating}
                   onPress={() => onChangeColor(displayNote, undefined)}
                   style={[
                     styles.swatch,
@@ -280,7 +314,6 @@ export function NoteActionsDrawer({
                       key={color}
                       accessibilityRole="button"
                       accessibilityLabel={`Color ${color}`}
-                      disabled={isUpdating}
                       onPress={() => onChangeColor(displayNote, color)}
                       style={[
                         styles.swatch,
@@ -297,8 +330,8 @@ export function NoteActionsDrawer({
               </ScrollView>
             </View>
 
-            {labels.length > 0 ? (
-              <View style={styles.section}>
+            <View style={styles.section}>
+              <View style={styles.sectionHeaderRow}>
                 <View style={styles.sectionLabelRow}>
                   <Tag size={14} color={theme.textSecondary} />
                   <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>
@@ -306,13 +339,81 @@ export function NoteActionsDrawer({
                   </Text>
                 </View>
 
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Add label"
+                  onPress={() => {
+                    setIsAddingLabel((prev) => !prev);
+                    setNewLabelName('');
+                  }}
+                  style={({ pressed }) => [
+                    styles.addLabelTrigger,
+                    { backgroundColor: theme.brandAccent },
+                    pressed && styles.pressed,
+                  ]}>
+                  <Plus size={12} color={theme.brandAccentForeground} />
+                  <Text
+                    style={[
+                      styles.addLabelTriggerText,
+                      { color: theme.brandAccentForeground },
+                    ]}>
+                    Add label
+                  </Text>
+                </Pressable>
+              </View>
+
+              {isAddingLabel ? (
+                <View
+                  style={[
+                    styles.addInputRow,
+                    {
+                      backgroundColor: theme.backgroundElement,
+                      borderColor: theme.border,
+                    },
+                  ]}>
+                  <TextInput
+                    value={newLabelName}
+                    onChangeText={setNewLabelName}
+                    placeholder="Label name..."
+                    placeholderTextColor={theme.textSecondary}
+                    autoFocus
+                    returnKeyType="done"
+                    onSubmitEditing={handleSubmitNewLabel}
+                    style={[styles.addInput, { color: theme.text }]}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Save new label"
+                    disabled={!newLabelName.trim()}
+                    onPress={handleSubmitNewLabel}
+                    style={[
+                      styles.addConfirmBtn,
+                      { backgroundColor: theme.brandAccent },
+                      !newLabelName.trim() && styles.disabled,
+                    ]}>
+                    <Check size={14} color={theme.brandAccentForeground} />
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel adding label"
+                    onPress={() => {
+                      setIsAddingLabel(false);
+                      setNewLabelName('');
+                      Keyboard.dismiss();
+                    }}
+                    style={styles.addCancelBtn}>
+                    <X size={14} color={theme.textSecondary} />
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {labels.length > 0 ? (
                 <View style={styles.labelsWrap}>
                   {labels.map((label) => {
                     const isChecked = activeLabels.includes(label.name);
                     return (
                       <Pressable
                         key={label.id}
-                        disabled={isUpdating}
                         onPress={() => onToggleLabel(displayNote, label)}
                         style={[
                           styles.labelChip,
@@ -338,8 +439,8 @@ export function NoteActionsDrawer({
                     );
                   })}
                 </View>
-              </View>
-            ) : null}
+              ) : null}
+            </View>
 
             <View style={[styles.actionsList, { borderTopColor: theme.border }]}>
               <Pressable
@@ -482,6 +583,11 @@ const styles = StyleSheet.create({
   section: {
     gap: 10,
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   sectionLabelRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -491,6 +597,53 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     textTransform: 'uppercase',
+  },
+  addLabelTrigger: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 9999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  addLabelTriggerText: {
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  addInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingLeft: 12,
+    paddingRight: 6,
+    height: 40,
+    gap: 6,
+  },
+  addInput: {
+    flex: 1,
+    fontSize: 13,
+    paddingVertical: 0,
+  },
+  addConfirmBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addCancelBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: {
+    opacity: 0.75,
+  },
+  disabled: {
+    opacity: 0.45,
   },
   swatchRow: {
     gap: 10,

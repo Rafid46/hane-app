@@ -1,3 +1,4 @@
+import { FileText } from 'lucide-react-native';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { AiNotePreviewCard } from '@/features/ai/components/AiNotePreviewCard';
@@ -25,6 +26,23 @@ export function AiMessageItem({
     return (
       <View style={styles.userRow}>
         <View style={[styles.userBubble, { backgroundColor: theme.backgroundElement }]}>
+          {message.fileName ? (
+            <View
+              style={[
+                styles.fileBadge,
+                {
+                  backgroundColor: theme.card,
+                  borderColor: theme.border,
+                },
+              ]}>
+              <FileText size={11} color={theme.textSecondary} />
+              <Text
+                style={[styles.fileBadgeText, { color: theme.textSecondary }]}
+                numberOfLines={1}>
+                {message.fileName}
+              </Text>
+            </View>
+          ) : null}
           <Text style={[styles.userText, { color: theme.text }]}>{message.text}</Text>
         </View>
       </View>
@@ -81,6 +99,22 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 4,
     paddingHorizontal: 14,
     paddingVertical: 10,
+    gap: 6,
+  },
+  fileBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-start',
+    gap: 5,
+    borderRadius: 9999,
+    borderWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    maxWidth: 200,
+  },
+  fileBadgeText: {
+    fontSize: 11,
+    fontWeight: '500',
   },
   userText: {
     fontSize: 13,

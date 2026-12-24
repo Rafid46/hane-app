@@ -50,11 +50,13 @@ export default function RootLayout() {
     <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
       <QueryProvider>
         <UserProvider>
-          <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-            <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
-            <AnimatedSplashOverlay />
-            <RootNavigator />
-          </ThemeProvider>
+          <AiChatProvider>
+            <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+              <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
+              <AnimatedSplashOverlay />
+              <RootNavigator />
+            </ThemeProvider>
+          </AiChatProvider>
         </UserProvider>
       </QueryProvider>
     </ClerkProvider>

@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { Archive, ArrowLeft, Lightbulb, Tag, Trash2 } from 'lucide-react-native';
+import { Archive, ArrowLeft, Check, Lightbulb, Plus, Tag, Trash2, X } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -11,6 +11,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -30,6 +31,8 @@ interface LabelsSidebarDrawerProps {
   binCount: number;
   onClose: () => void;
   onSelectLabel: (label: Label | null) => void;
+  onCreateLabel: (name: string) => void;
+  onDeleteLabel: (id: string) => void;
 }
 
 export function LabelsSidebarDrawer({
@@ -41,9 +44,13 @@ export function LabelsSidebarDrawer({
   binCount,
   onClose,
   onSelectLabel,
+  onCreateLabel,
+  onDeleteLabel,
 }: LabelsSidebarDrawerProps) {
   const theme = useTheme();
   const [mounted, setMounted] = useState(visible);
+  const [isAddingLabel, setIsAddingLabel] = useState(false);
+  const [newLabelName, setNewLabelName] = useState('');
   const translateX = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
   const isClosingRef = useRef(false);
   const wasVisibleRef = useRef(false);
@@ -143,6 +150,27 @@ export function LabelsSidebarDrawer({
     animateClose(true);
   };
 
+  const handleSubmitNewLabel = () => {
+    const trimmed = newLabelName.trim();
+    if (!trimmed) return;
+    const duplicate = labels.some(
+      (label) => label.name.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (!duplicate) {
+      onCreateLabel(trimmed);
+    }
+    setNewLabelName('');
+    setIsAddingLabel(false);
+    Keyboard.dismiss();
+  };
+
+  const handleDelete = (label: Label) => {
+    if (selectedLabel?.id === label.id) {
+      onSelectLabel(null);
+    }
+    onDeleteLabel(label.id);
+  };
+
   if (!mounted) return null;
 
   return (
@@ -209,7 +237,66 @@ export function LabelsSidebarDrawer({
               <Text style={[styles.sectionTitle, { color: theme.textSecondary }]}>
                 LABELS
               </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add label"
+                hitSlop={6}
+                onPress={() => {
+                  setIsAddingLabel((prev) => !prev);
+                  setNewLabelName('');
+                }}
+                style={({ pressed }) => [
+                  styles.addLabelTrigger,
+                  { backgroundColor: theme.backgroundElement },
+                  pressed && styles.pressed,
+                ]}>
+                <Plus size={18} color={theme.text} />
+              </Pressable>
             </View>
+
+            {isAddingLabel ? (
+              <View
+                style={[
+                  styles.addInputRow,
+                  {
+                    backgroundColor: theme.backgroundElement,
+                    borderColor: theme.border,
+                  },
+                ]}>
+                <TextInput
+                  value={newLabelName}
+                  onChangeText={setNewLabelName}
+                  placeholder="Label name..."
+                  placeholderTextColor={theme.textSecondary}
+                  autoFocus
+                  returnKeyType="done"
+                  onSubmitEditing={handleSubmitNewLabel}
+                  style={[styles.addInput, { color: theme.text }]}
+                />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Save new label"
+                  disabled={!newLabelName.trim()}
+                  onPress={handleSubmitNewLabel}
+                  style={[
+                    styles.addConfirmBtn,
+                    { backgroundColor: theme.brandAccent },
+                    !newLabelName.trim() && styles.disabled,
+                  ]}>
+                  <Check size={14} color={theme.brandAccentForeground} />
+                </Pressable>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel adding label"
+                  onPress={() => {
+                    setIsAddingLabel(false);
+                    setNewLabelName('');
+                  }}
+                  style={styles.addCancelBtn}>
+                  <X size={14} color={theme.textSecondary} />
+                </Pressable>
+              </View>
+            ) : null}
 
             <ScrollView
               style={styles.labelsList}
@@ -246,29 +333,43 @@ export function LabelsSidebarDrawer({
                 labels.map((label) => {
                   const isSelected = selectedLabel?.id === label.id;
                   return (
-                    <Pressable
+                    <View
                       key={label.id}
-                      onPress={() => handleSelect(isSelected ? null : label)}
                       style={[
-                        styles.navItem,
+                        styles.labelRow,
                         isSelected && { backgroundColor: theme.backgroundElement },
                       ]}>
-                      <View
-                        style={[
-                          styles.colorDot,
-                          { backgroundColor: label.color || theme.brandAccent },
-                        ]}
-                      />
-                      <Text
-                        style={[
-                          styles.navLabel,
-                          { color: isSelected ? theme.text : theme.textSecondary },
-                          isSelected && styles.navLabelActive,
-                        ]}
-                        numberOfLines={1}>
-                        {label.name}
-                      </Text>
-                    </Pressable>
+                      <Pressable
+                        onPress={() => handleSelect(isSelected ? null : label)}
+                        style={styles.labelPressArea}>
+                        <View
+                          style={[
+                            styles.colorDot,
+                            { backgroundColor: label.color || theme.brandAccent },
+                          ]}
+                        />
+                        <Text
+                          style={[
+                            styles.navLabel,
+                            { color: isSelected ? theme.text : theme.textSecondary },
+                            isSelected && styles.navLabelActive,
+                          ]}
+                          numberOfLines={1}>
+                          {label.name}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Delete ${label.name}`}
+                        hitSlop={8}
+                        onPress={() => handleDelete(label)}
+                        style={({ pressed }) => [
+                          styles.deleteLabelBtn,
+                          pressed && styles.pressed,
+                        ]}>
+                        <Trash2 size={14} color={theme.textSecondary} />
+                      </Pressable>
+                    </View>
                   );
                 })
               )}
@@ -365,11 +466,81 @@ const styles = StyleSheet.create({
   sectionHeader: {
     marginTop: 18,
     marginBottom: 8,
-    paddingHorizontal: 12,
+    paddingLeft: 12,
+    paddingRight: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   sectionTitle: {
     fontSize: 11,
     fontWeight: '700',
+  },
+  addLabelTrigger: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addInputRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingLeft: 12,
+    paddingRight: 6,
+    height: 40,
+    marginBottom: 8,
+    gap: 6,
+  },
+  addInput: {
+    flex: 1,
+    fontSize: 13,
+    paddingVertical: 0,
+  },
+  addConfirmBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addCancelBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  labelRow: {
+    height: 42,
+    borderRadius: 12,
+    paddingLeft: 12,
+    paddingRight: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 2,
+  },
+  labelPressArea: {
+    flex: 1,
+    height: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  deleteLabelBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pressed: {
+    opacity: 0.75,
+  },
+  disabled: {
+    opacity: 0.45,
   },
   labelsList: {
     flex: 1,

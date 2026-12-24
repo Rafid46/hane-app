@@ -1,8 +1,10 @@
 import axios, { isAxiosError } from 'axios';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 import { ArrowLeft, RotateCcw, Sparkles } from 'lucide-react-native';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -12,7 +14,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Spacing } from '@/constants/theme';
 import { AiEmptyState } from '@/features/ai/components/AiEmptyState';
@@ -26,10 +28,20 @@ import {
 } from '@/features/notes/utils/note-content';
 import { useTheme } from '@/hooks/use-theme';
 import { useAiChat } from '@/providers/AiChatProvider';
-import type { AiChatMessage, AiGeneratedNoteDraft } from '@/types/ai.types';
+import type { AiAttachedFile, AiChatMessage, AiGeneratedNoteDraft } from '@/types/ai.types';
 import type { BackendNoteItem, NoteItem } from '@/types/note.types';
 
 const MAX_NOTES_LIMIT = 5;
+const MAX_FILE_BYTES = 25 * 1024 * 1024;
+const ALLOWED_MIME_TYPES = [
+  'text/plain',
+  'text/markdown',
+  'text/csv',
+  'application/pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'image/*',
+  'audio/*',
+];
 
 interface AiChatDrawerProps {
   visible: boolean;
@@ -55,9 +67,13 @@ export function AiChatDrawer({
   onOpenNote,
 }: AiChatDrawerProps) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const { messages, setMessages, input, setInput, autoSave, setAutoSave, clearChat } =
     useAiChat();
+  const [attachedFile, setAttachedFile] = useState<AiAttachedFile | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [savingMessageId, setSavingMessageId] = useState<string | null>(null);
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -70,6 +86,20 @@ export function AiChatDrawer({
   const effectiveAutoSave = autoSave && !isAtLimit;
 
   useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const showSub = Keyboard.addListener('keyboardDidShow', (event) => {
+      setKeyboardHeight(event.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!visible) return;
     const timer = setTimeout(() => {
       scrollRef.current?.scrollToEnd({ animated: true });
@@ -77,31 +107,71 @@ export function AiChatDrawer({
     return () => clearTimeout(timer);
   }, [visible, messages.length, aiConvert.isPending]);
 
+  const handlePickFile = async () => {
+    if (isAtLimit || aiConvert.isPending) return;
+    setFileError(null);
+    if (Platform.OS !== 'web' && !requireOptionalNativeModule('ExpoDocumentPicker')) {
+      setFileError('Rebuild your Android APK to use file upload on mobile.');
+      return;
+    }
+    try {
+      const DocumentPicker = await import('expo-document-picker');
+      const result = await DocumentPicker.getDocumentAsync({
+        type: ALLOWED_MIME_TYPES,
+        copyToCacheDirectory: true,
+        multiple: false,
+      });
+      if (result.canceled || !result.assets?.[0]) return;
+      const asset = result.assets[0];
+      if (typeof asset.size === 'number' && asset.size > MAX_FILE_BYTES) {
+        setFileError('File exceeds the 25 MB limit.');
+        return;
+      }
+      setAttachedFile({
+        uri: asset.uri,
+        name: asset.name,
+        mimeType: asset.mimeType,
+        size: asset.size,
+        file: asset.file,
+      });
+    } catch {
+      setFileError('Could not attach file. Please try again.');
+    }
+  };
+
   const handleSend = async (promptOverride?: string) => {
     if (isAtLimit) return;
     const textValue = (promptOverride ?? input).trim();
-    if (!textValue || aiConvert.isPending) return;
+    const currentFile = promptOverride ? null : attachedFile;
+    if ((!textValue && !currentFile) || aiConvert.isPending) return;
 
     const userMessage: AiChatMessage = {
       id: `user-${Date.now()}`,
       role: 'user',
-      text: textValue,
+      text: textValue || `Convert attached file: ${currentFile?.name ?? 'file'}`,
+      fileName: currentFile?.name,
       createdAt: Date.now(),
     };
 
     setMessages((prev) => [...prev, userMessage]);
     if (!promptOverride) {
       setInput('');
+      setAttachedFile(null);
     }
+    setFileError(null);
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
     try {
       const response = await aiConvert.mutateAsync({
-        text: textValue,
-        command:
-          'Include only the exact note content requested by the user. Do not add summary filler, placeholders, Command/Action/Notes logs, extra bullet takeaways, or labels. If the user asks to add a short item or phrase to notes, keep only that text without expanding or explaining it.',
+        file: currentFile,
+        text: currentFile ? textValue || undefined : textValue,
+        command: currentFile
+          ? textValue
+            ? `${textValue}. Do not add labels, placeholders, or meta-commentary.`
+            : 'Convert this file into clear, concise notes without adding labels, placeholders, or meta-commentary.'
+          : 'Include only the exact note content requested by the user. Do not add summary filler, placeholders, Command/Action/Notes logs, extra bullet takeaways, or labels. If the user asks to add a short item or phrase to notes, keep only that text without expanding or explaining it.',
         saveToDb: effectiveAutoSave,
         signal: controller.signal,
       });
@@ -259,10 +329,27 @@ export function AiChatDrawer({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" onRequestClose={onClose}>
-      <SafeAreaView style={[styles.screen, { backgroundColor: theme.background }]}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={onClose}>
+      <View
+        style={[
+          styles.screen,
+          {
+            backgroundColor: theme.background,
+            paddingTop: insets.top,
+            paddingBottom:
+              Platform.OS === 'android'
+                ? keyboardHeight > 0
+                  ? keyboardHeight
+                  : insets.bottom
+                : insets.bottom,
+          },
+        ]}>
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.flex}>
           <View style={[styles.header, { borderBottomColor: theme.border }]}>
             <View style={styles.headerLeft}>
@@ -353,9 +440,18 @@ export function AiChatDrawer({
           <AiInputBar
             input={input}
             onChangeInput={setInput}
+            attachedFile={attachedFile}
+            fileError={fileError}
             effectiveAutoSave={effectiveAutoSave}
             isAtLimit={isAtLimit}
             isPending={aiConvert.isPending}
+            onPickFile={() => {
+              void handlePickFile();
+            }}
+            onRemoveFile={() => {
+              setAttachedFile(null);
+              setFileError(null);
+            }}
             onToggleAutoSave={() => setAutoSave((prev) => !prev)}
             onSend={() => {
               void handleSend();
@@ -363,7 +459,7 @@ export function AiChatDrawer({
             onStop={handleStop}
           />
         </KeyboardAvoidingView>
-      </SafeAreaView>
+      </View>
     </Modal>
   );
 }

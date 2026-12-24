@@ -22,13 +22,68 @@ export function useLabels(enabled = true) {
 export function useCreateLabel() {
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: async ({ name }: { name: string }) => {
+  return useMutation<
+    { label?: Label },
+    Error,
+    { name: string },
+    { previousLabels?: Label[] }
+  >({
+    mutationFn: async ({ name }) => {
       const { data } = await api.post<{ label?: Label }>(LABELS.create, { name });
       return data;
     },
-    onSuccess: () => {
+    onMutate: async ({ name }) => {
+      await queryClient.cancelQueries({ queryKey: ['labels'] });
+      const previousLabels = queryClient.getQueryData<Label[]>(['labels']);
+      const now = new Date().toISOString();
+      const optimisticLabel: Label = {
+        id: `temp-label-${Date.now()}`,
+        userId: '',
+        name,
+        createdAt: now,
+        updatedAt: now,
+      };
+      queryClient.setQueryData<Label[]>(['labels'], (old = []) => [
+        ...old,
+        optimisticLabel,
+      ]);
+      return { previousLabels };
+    },
+    onError: (_err, _vars, context) => {
+      if (context?.previousLabels) {
+        queryClient.setQueryData(['labels'], context.previousLabels);
+      }
+    },
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['labels'] });
+    },
+  });
+}
+
+export function useDeleteLabel() {
+  const queryClient = useQueryClient();
+
+  return useMutation<unknown, Error, string, { previousLabels?: Label[] }>({
+    mutationFn: async (id) => {
+      const { data } = await api.delete(LABELS.delete(id));
+      return data;
+    },
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ['labels'] });
+      const previousLabels = queryClient.getQueryData<Label[]>(['labels']);
+      queryClient.setQueryData<Label[]>(['labels'], (old = []) =>
+        old.filter((label) => label.id !== id)
+      );
+      return { previousLabels };
+    },
+    onError: (_err, _id, context) => {
+      if (context?.previousLabels) {
+        queryClient.setQueryData(['labels'], context.previousLabels);
+      }
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['labels'] });
+      void queryClient.invalidateQueries({ queryKey: ['notes'] });
     },
   });
 }

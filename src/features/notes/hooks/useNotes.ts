@@ -1,4 +1,12 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type InfiniteData,
+  type QueryClient,
+  type QueryKey,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 
 import { NOTES } from '@/constants/api.constant';
 import { mapBackendNoteToNoteItem } from '@/features/notes/utils/note-content';
@@ -68,32 +76,168 @@ export function useCreateNote() {
   });
 }
 
+function updateNoteInList(
+  notes: NoteItem[],
+  id: string,
+  patch: Partial<NoteItem>
+): NoteItem[] {
+  return notes.map((item) => {
+    if (item.id === id) {
+      return { ...item, ...patch };
+    }
+    if (item.subNotes && item.subNotes.length > 0) {
+      const nextSubNotes = updateNoteInList(item.subNotes, id, patch);
+      if (nextSubNotes !== item.subNotes) {
+        return { ...item, subNotes: nextSubNotes };
+      }
+    }
+    return item;
+  });
+}
+
+export function patchInfiniteNotesCache(
+  queryClient: QueryClient,
+  id: string,
+  patch: Partial<NoteItem>
+) {
+  queryClient.setQueriesData<InfiniteData<InfiniteNotesPage>>(
+    { queryKey: ['notes', 'infinite'] },
+    (old) => {
+      if (!old) return old;
+      return {
+        ...old,
+        pages: old.pages.map((page) => ({
+          ...page,
+          notes: updateNoteInList(page.notes, id, patch),
+        })),
+      };
+    }
+  );
+}
+
+interface UpdateNoteContext {
+  previousQueries: [QueryKey, InfiniteData<InfiniteNotesPage> | undefined][];
+}
+
 export function useUpdateNote() {
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: async ({ id, payload }: { id: string; payload: NotePayload }) => {
+  return useMutation<
+    BackendNoteItem[],
+    Error,
+    { id: string; payload: NotePayload },
+    UpdateNoteContext
+  >({
+    mutationFn: async ({ id, payload }) => {
       const { data } = await api.put<NotesPageResponse>(NOTES.update(id), payload);
       return data.notes ?? [];
     },
-    onSuccess: (_data, variables) => {
+    onMutate: async ({ id, payload }) => {
+      await queryClient.cancelQueries({ queryKey: ['notes'] });
+      const previousQueries = queryClient.getQueriesData<InfiniteData<InfiniteNotesPage>>({
+        queryKey: ['notes', 'infinite'],
+      });
+
+      const patch: Partial<NoteItem> = {};
+      if (payload.title !== undefined) {
+        patch.title = payload.title;
+      }
+      if (payload.content !== undefined) {
+        patch.content = payload.content;
+      }
+      if (payload.background !== undefined) {
+        patch.background = payload.background || undefined;
+        patch.color = payload.background || undefined;
+      }
+      if (payload.labels !== undefined) {
+        patch.labels = payload.labels;
+        patch.category = payload.labels[0] ?? null;
+      }
+      if (payload.labelId !== undefined) {
+        patch.labelId = payload.labelId;
+      }
+
+      patchInfiniteNotesCache(queryClient, id, patch);
+      return { previousQueries };
+    },
+    onError: (_err, _vars, context) => {
+      context?.previousQueries.forEach(([queryKey, data]) => {
+        queryClient.setQueryData(queryKey, data);
+      });
+    },
+    onSettled: (_data, _error, variables) => {
       void queryClient.invalidateQueries({ queryKey: ['notes'] });
       void queryClient.invalidateQueries({ queryKey: ['note', variables.id] });
     },
   });
 }
 
+function removeNoteFromList(notes: NoteItem[], id: string): NoteItem[] {
+  return notes
+    .filter((item) => item.id !== id)
+    .map((item) => {
+      if (item.subNotes && item.subNotes.length > 0) {
+        const nextSubNotes = removeNoteFromList(item.subNotes, id);
+        if (nextSubNotes.length !== item.subNotes.length) {
+          return { ...item, subNotes: nextSubNotes };
+        }
+      }
+      return item;
+    });
+}
+
+function removeNoteFromInfiniteCache(queryClient: QueryClient, id: string) {
+  queryClient.setQueriesData<InfiniteData<InfiniteNotesPage>>(
+    { queryKey: ['notes', 'infinite'] },
+    (old) => {
+      if (!old) return old;
+      return {
+        ...old,
+        pages: old.pages.map((page) => {
+          const nextNotes = removeNoteFromList(page.notes, id);
+          const removedCount = page.notes.length - nextNotes.length;
+          return {
+            ...page,
+            notes: nextNotes,
+            total: Math.max(0, page.total - removedCount),
+          };
+        }),
+      };
+    }
+  );
+}
+
 export function useArchiveNote() {
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: async ({ id, isArchived }: { id: string; isArchived: boolean }) => {
+  return useMutation<
+    BackendNoteItem | undefined,
+    Error,
+    { id: string; isArchived: boolean },
+    UpdateNoteContext
+  >({
+    mutationFn: async ({ id, isArchived }) => {
       const { data } = await api.patch<{ note?: BackendNoteItem }>(NOTES.archive(id), {
         isArchived,
       });
-      return data.note;
+      return data?.note;
     },
-    onSuccess: () => {
+    onMutate: async ({ id, isArchived }) => {
+      await queryClient.cancelQueries({ queryKey: ['notes'] });
+      const previousQueries = queryClient.getQueriesData<InfiniteData<InfiniteNotesPage>>({
+        queryKey: ['notes', 'infinite'],
+      });
+      if (isArchived) {
+        removeNoteFromInfiniteCache(queryClient, id);
+      }
+      return { previousQueries };
+    },
+    onError: (_err, _vars, context) => {
+      context?.previousQueries.forEach(([queryKey, data]) => {
+        queryClient.setQueryData(queryKey, data);
+      });
+    },
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['notes'] });
     },
   });
@@ -102,12 +246,25 @@ export function useArchiveNote() {
 export function useDeleteNote() {
   const queryClient = useQueryClient();
 
-  return useMutation({
-    mutationFn: async (id: string) => {
+  return useMutation<BackendNoteItem[], Error, string, UpdateNoteContext>({
+    mutationFn: async (id) => {
       const { data } = await api.delete<NotesPageResponse>(NOTES.delete(id));
-      return data.notes ?? [];
+      return data?.notes ?? [];
     },
-    onSuccess: () => {
+    onMutate: async (id) => {
+      await queryClient.cancelQueries({ queryKey: ['notes'] });
+      const previousQueries = queryClient.getQueriesData<InfiniteData<InfiniteNotesPage>>({
+        queryKey: ['notes', 'infinite'],
+      });
+      removeNoteFromInfiniteCache(queryClient, id);
+      return { previousQueries };
+    },
+    onError: (_err, _id, context) => {
+      context?.previousQueries.forEach(([queryKey, data]) => {
+        queryClient.setQueryData(queryKey, data);
+      });
+    },
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['notes'] });
     },
   });
